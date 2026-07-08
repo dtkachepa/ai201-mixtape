@@ -69,57 +69,19 @@ The bugs live in the service layer.
 ### Bug #1: My listening streak keeps resetting
 
 **How I reproduced it:**  
-I reproduced the bug by directly calling the streak update function with a controlled Saturday-to-Sunday listening scenario.
+In Milestone 2, I created a user with a streak of 3 whose last listen was Saturday, June 15, 2024. Calling `update_listening_streak()` for Sunday, June 16 should have increased the streak to 4, but it reset to 1.
 
-The route for checking a user’s streak is:
+**How I found the root cause:**
 
-```text
-GET /users/<user_id>/streak
+I traced `GET /users/<user_id>/streak` from `streak()` in `routes/users.py` to `get_streak()` in `services/streak_service.py`, which reads `User.listening_streak`. I then traced streak updates from `listen()` in `routes/songs.py` through `record_listening_event()` to `update_listening_streak()`, where the elapsed calendar days determine whether the streak remains unchanged, increments, or resets.
 
-The route function is:
+**The root cause:**
 
-routes/users.py → streak()
+The consecutive-day branch was `elif days_since_last == 1 and today.weekday() != 6`. Python represents Sunday as weekday 6, so a valid Saturday-to-Sunday interval had `days_since_last == 1` but failed the weekday check. Execution therefore reached the `else` branch and reset the streak to 1.
 
-The service function involved is:
+**My fix and side-effect check:**
 
-services/streak_service.py → get_streak()
-```
-The streak update logic is handled by:
-
-services/streak_service.py → update_listening_streak()
-
-I created a temporary user object with:
-
-listening_streak = 3
-last_listened_at = Saturday, 2024-06-15
-
-Then I called update_listening_streak() with a current listen time of:
-Sunday, 2024-06-16
-
-Expected behavior:
-If a user listened on Saturday and then listened again on Sunday, the streak should continue. The streak should increase from 3 to 4.
-
-Actual behavior:
-The streak reset to 1.
-
-State/conditions required:
-The previous listening event must be exactly one day before the current listening event, and the current listening day must be Sunday.
-
-Initial files/functions involved:
-
-routes/users.py → streak()
-services/streak_service.py → get_streak()
-services/streak_service.py → update_listening_streak()
-services/streak_service.py → record_listening_event()
-models.py → User
-
-Reproduction output:
-
-Previous streak: 3
-Last listened: 2024-06-15 Saturday
-Current listen: 2024-06-16 Sunday
-Expected streak: 4
-Actual streak: 1
+I removed the Sunday exclusion so every `days_since_last == 1` interval increments the streak. This directly matches the documented consecutive-calendar-day rule. I reran the Saturday-to-Sunday reproduction and confirmed the streak increased from 3 to 4, then ran the focused streak tests covering new users, ordinary consecutive days, same-day listens, skipped days, and Sunday continuation.
 
 ### Bug #2: Friends Listening Now shows stale listeners
 
