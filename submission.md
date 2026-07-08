@@ -86,30 +86,19 @@ I removed the Sunday exclusion so every `days_since_last == 1` interval incremen
 ### Bug #2: Friends Listening Now shows stale listeners
 
 **How I reproduced it:**  
-1. Reset the database with:
+In Milestone 2, Kenji’s `GET /feed/<user_id>/listening-now` response had a count of 1 and included Nova listening to “Midnight Drive,” even though Nova’s listening event was stale and outside the intended Listening Now window.
 
-   ```powershell
-   uv run python seed_data.py
+**How I found the root cause:**
 
-2. Started the app with:
+I traced `listening_now()` in `routes/feed.py` to `get_friends_listening_now()` in `services/feed_service.py`. The service loads the user’s friend IDs, computes a cutoff from `datetime.now(timezone.utc) - RECENT_THRESHOLD`, and queries friend `ListeningEvent` rows whose `listened_at` timestamp is at or after that cutoff. In `seed_data.py`, events within 30 minutes are explicitly marked as Listening Now events, while older events are marked as events that should not appear.
 
-uv run flask --app app:create_app run
+**The root cause:**
 
-3. Queried the seeded users and confirmed:
+`RECENT_THRESHOLD` was `timedelta(hours=24)`. That made the cutoff a full day old, so Nova’s roughly two-hour-old “Midnight Drive” event still satisfied `ListeningEvent.listened_at >= cutoff` and was returned as current activity.
 
-Kenji UUID: e0d765b4-a1aa-49d5-a5e5-ebbe44c5b5d1
-Nova UUID: b93d9973-d228-4698-9c80-8d393abc26f9
+**My fix and side-effect check:**
 
-4. Confirmed Nova had a listening event for Midnight Drive at:
-
-2026-07-07 18:17:17.275893
-
-5. Called Kenji’s listening-now endpoint:
-
-Invoke-RestMethod "http://127.0.0.1:5000/feed/e0d765b4-a1aa-49d5-a5e5-ebbe44c5b5d1/listening-now" | ConvertTo-Json -Depth 10
-
-6. The response included Nova listening to Midnight Drive.
-Whereas the Expected behavior is for the endpoint to only include friends whose latest listening event is within the intended “Listening Now” window. The current app uses a RECENT_THRESHOLD of 24 hours in services/feed_service.py, so stale listening events are included in “Friends Listening Now.” The expected behavior appears to be a much shorter recent window, likely 30 minutes based on the seed data comments/setup. Based on this, Nova’s older listening event should not appear.
+I changed only `RECENT_THRESHOLD` to `timedelta(minutes=30)`, matching the intended window documented by the seed data. After reseeding, I confirmed Nova’s stale event still existed but Kenji’s listening-now response no longer included Nova. I also checked the separate activity endpoint, which intentionally remains unfiltered by this threshold, and confirmed it still returned friend activity.
 
 ### Bug #4: Rating a friend’s song does not create a notification
 
