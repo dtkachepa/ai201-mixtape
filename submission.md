@@ -103,94 +103,19 @@ I changed only `RECENT_THRESHOLD` to `timedelta(minutes=30)`, matching the inten
 ### Bug #4: Rating a friend’s song does not create a notification
 
 **How I reproduced it:**  
-1. Reset the database and restarted the app.
+In Milestone 2, adding Nova’s “Midnight Drive” to “Late Night Vibes” as Darius created a `song_added_to_playlist` notification for Nova. Rating the same song as Darius saved the rating successfully, but Nova had zero `song_rated` notifications.
 
-2. Looked up the seeded IDs for:
+**How I found the root cause:**
 
-Recipient / song owner: nova
-Acting friend / rater: darius
-Song: Midnight Drive
-Playlist: Late Night Vibes
+I traced the working request from `add_song()` in `routes/playlists.py` to `add_to_playlist()` in `services/notification_service.py`, then compared it with the broken path from `rate()` in `routes/songs.py` to `rate_song()`. I also followed notification retrieval from `notifications()` in `routes/users.py` to `get_notifications()` and reviewed the `Song.shared_by`, `Rating`, and `Notification` models.
 
-The IDs used in this reproduction were:
+**The root cause:**
 
-{
-  "nova_user_id": "e776fe1f-ea6f-4880-8810-f735f7ba1f74",
-  "darius_user_id": "49fd7568-cc77-4831-bc8f-753b35d0b643",
-  "song_id": "a545a4c1-4a6b-4939-a3ba-7e1046587638",
-  "playlist_id": "ce90c964-41b0-4a4c-af2c-a9ba00055063"
-}
+The two service flows had different side effects. After adding a song, `add_to_playlist()` checks whether the actor differs from `song.shared_by` and calls `create_notification()` for the owner. In contrast, `rate_song()` validated and committed the rating, then returned it without invoking the notification creation path. The rating persisted correctly, but no `Notification` row was ever created.
 
-Added Nova’s song, Midnight Drive, to the playlist Late Night Vibes as Darius:
+**My fix and side-effect check:**
 
-$addBody = @{
-    song_id = "a545a4c1-4a6b-4939-a3ba-7e1046587638"
-    added_by = "49fd7568-cc77-4831-bc8f-753b35d0b643"
-} | ConvertTo-Json
-
-Invoke-RestMethod `
-    -Method Post `
-    -Uri "http://127.0.0.1:5000/playlists/ce90c964-41b0-4a4c-af2c-a9ba00055063/songs" `
-    -ContentType "application/json" `
-    -Body $addBody |
-    ConvertTo-Json -Depth 10
-Checked Nova’s notifications and confirmed the playlist-add notification was created.
-
-Rated the same song, Midnight Drive, as Darius:
-
-$ratingBody = @{
-    user_id = "49fd7568-cc77-4831-bc8f-753b35d0b643"
-    score = 5
-} | ConvertTo-Json
-
-Invoke-RestMethod `
-    -Method Post `
-    -Uri "http://127.0.0.1:5000/songs/a545a4c1-4a6b-4939-a3ba-7e1046587638/rate" `
-    -ContentType "application/json" `
-    -Body $ratingBody |
-    ConvertTo-Json -Depth 10
-
-Checked Nova’s notifications again for a rating notification:
-
-$afterRating = Invoke-RestMethod `
-    "http://127.0.0.1:5000/users/e776fe1f-ea6f-4880-8810-f735f7ba1f74/notifications"
-
-$ratingNotifications = @(
-    $afterRating.notifications |
-    Where-Object { $_.type -eq "song_rated" }
-)
-
-@{
-    total_notifications = $afterRating.count
-    rating_notifications = $ratingNotifications.Count
-} | ConvertTo-Json
-
-Expected behavior:
-When Darius rates Nova’s song, Nova should receive a song_rated notification, similar to how she receives a notification when Darius adds her song to a playlist.
-
-Actual behavior:
-The rating was saved successfully, but Nova did not receive a rating notification. The rating notification count was:
-
-{
-  "rating_notifications": 0
-}
-
-State/conditions required:
-There must be two users: one user who owns/shared the song and another user who performs the action. In this reproduction, Nova owned/shared Midnight Drive, and Darius added/rated the song.
-
-Initial files/functions involved:
-
-routes/playlists.py → add_song()
-services/notification_service.py → add_to_playlist()
-services/notification_service.py → create_notification()
-
-routes/songs.py → rate()
-services/notification_service.py → rate_song()
-
-routes/users.py → notifications()
-services/notification_service.py → get_notifications()
-
-models.py → User, Song, Playlist, Rating, Notification
+After committing the rating, I added the same owner/actor guard and `create_notification()` pattern used by the working playlist flow. A rating by another user now creates a `song_rated` notification for `song.shared_by`, while rating one’s own song does not. I verified that playlist-add notifications still work, friend ratings still save and retain their existing response format, Nova receives the new rating notification, and Nova’s self-rating creates no notification.
 
 ### Bug #5: The last song in a playlist never shows up
 
