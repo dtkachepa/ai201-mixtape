@@ -80,17 +80,13 @@ def test_streak_resets_after_skipped_day(app, user):
         assert u.listening_streak == 1  # Reset because Tuesday was skipped
 
 
-def test_streak_increments_on_sunday(app, user):
-    """
-    Listening on Saturday and then Sunday should increment the streak.
-    """
+def test_saturday_to_sunday_listen_preserves_streak(app, user):
+    """A Saturday-to-Sunday listen increments the existing streak."""
     with app.app_context():
         u = db.session.get(User, user.id)
-        saturday = datetime(2024, 6, 15, 12, 0, 0, tzinfo=timezone.utc)  # weekday() == 5
-        sunday = datetime(2024, 6, 16, 12, 0, 0, tzinfo=timezone.utc)    # weekday() == 6
-
-        update_listening_streak(u, saturday)
-        assert u.listening_streak == 1
+        u.listening_streak = 3
+        u.last_listened_at = datetime(2024, 6, 15, 12, 0, 0, tzinfo=timezone.utc)
+        sunday = datetime(2024, 6, 16, 12, 0, 0, tzinfo=timezone.utc)
 
         update_listening_streak(u, sunday)
-        assert u.listening_streak == 2  # Should increment, not reset
+        assert u.listening_streak == 4

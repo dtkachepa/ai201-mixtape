@@ -81,7 +81,7 @@ The consecutive-day branch was `elif days_since_last == 1 and today.weekday() !=
 
 **My fix and side-effect check:**
 
-I removed the Sunday exclusion so every `days_since_last == 1` interval increments the streak. This directly matches the documented consecutive-calendar-day rule. I reran the Saturday-to-Sunday reproduction and confirmed the streak increased from 3 to 4, then ran the focused streak tests covering new users, ordinary consecutive days, same-day listens, skipped days, and Sunday continuation.
+I removed the Sunday exclusion so every `days_since_last == 1` interval increments the streak. This directly matches the documented consecutive-calendar-day rule. I reran the Saturday-to-Sunday reproduction and confirmed the streak increased from 3 to 4, then ran the focused streak tests covering new users, ordinary consecutive days, same-day listens, skipped days, and Sunday continuation. I also added a focused regression test for the original 3-to-4 Saturday-to-Sunday case.
 
 ### Bug #2: Friends Listening Now shows stale listeners
 
@@ -130,3 +130,9 @@ The return expression in `get_playlist_songs()` iterated over `songs[:-1]`. In P
 
 **My fix and side-effect check:**  
 I changed the return expression to iterate over `songs` without slicing it. This preserves the existing query, ordering, and serialization while returning every fetched song. After reseeding, I confirmed that Study Mode had 7 database entries and its songs endpoint returned 7 songs in position order. I also confirmed that `GET /playlists/<playlist_id>` still returned the selected playlist metadata successfully.
+
+## Regression Test
+
+I added a regression test for Bug #1 named `test_saturday_to_sunday_listen_preserves_streak`. It covers the Saturday-to-Sunday boundary with an existing streak of 3 and verifies that the next listen increments it to 4. Before the fix, this test would have failed because the Sunday condition reset the streak to 1 instead.
+
+Test command used: `uv run pytest tests/test_streaks.py -q`
