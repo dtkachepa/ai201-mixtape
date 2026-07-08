@@ -1,5 +1,17 @@
 # AI 201 Week 5 Show Project: Mixtape Debugging
 
+## AI Usage
+
+I used AI to inspect the repository’s actual file and function names, trace route-to-service paths, and locate relevant seed-data records and IDs before I ran verification commands.
+
+I also used AI to compare working and broken code paths, especially the working playlist-add notification flow against the rating flow that saved a rating without creating a notification.
+
+I did not blindly accept AI output. Early in the investigation, an assumed model name was wrong, so I corrected the workflow by having AI inspect the actual models and imports before proceeding.
+
+## Debugging Scope and Outcome
+
+I fixed four of the five reported bugs: Bug #1, Bug #2, Bug #4, and Bug #5.
+
 ## Milestone 1: Codebase Orientation
 
 ### App overview
